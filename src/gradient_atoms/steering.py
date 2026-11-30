@@ -31,22 +31,43 @@ def create_steered_adapter(atom_path: str, alpha: float, clean_adapter_dir: str,
     os.makedirs(output_dir, exist_ok=True)
 
     state = load_file(os.path.join(clean_adapter_dir, "adapter_model.safetensors"))
-    keys = sorted(
-        [k for k in state if ("lora_A" in k or "lora_B" in k) and "vision" not in k],
-        key=lambda s: [int(t) if t.isdigit() else t for t in re.split(r'(\d+)', s)]
-    )
 
     atom_data = torch.load(atom_path, weights_only=True)
     v_flat = atom_data["v_flat"]
 
+    # v_flat is laid out in the order of the gradient extraction
+    # (model.named_parameters()), which is not the sorted order of the
+    # adapter file's keys (e.g. "mlp.*" sorts before "self_attn.*").
+    # Map each chunk back to its parameter by name.
+    lora_names = atom_data.get("lora_names")
+    if lora_names is None:
+        # Steering vectors saved without names: read them from the atoms.pt
+        # that learn_atoms.py writes next to the steering_vectors/ folder.
+        atoms_file = os.path.join(
+            os.path.dirname(os.path.dirname(os.path.abspath(atom_path))), "atoms.pt")
+        if not os.path.exists(atoms_file):
+            raise ValueError(
+                f"{atom_path} has no 'lora_names' and {atoms_file} does not exist; "
+                "cannot tell which parameter each part of v_flat belongs to.")
+        lora_names = torch.load(atoms_file, weights_only=False)["lora_names"]
+
     perturbed = {}
     offset = 0
-    for key in keys:
+    for name in lora_names:
+        # PEFT drops the adapter name when saving: "...lora_A.default.weight"
+        # in the model is "...lora_A.weight" in adapter_model.safetensors.
+        key = re.sub(r"\.(lora_[AB])\.[^.]+\.weight$", r".\1.weight", name)
+        if key not in state:
+            raise KeyError(f"{key} (from {name}) not found in {clean_adapter_dir}")
         p = state[key]
         n = p.numel()
         v_chunk = v_flat[offset:offset + n].reshape(p.shape).to(p.dtype)
         perturbed[key] = p.clone() - sign * alpha * v_chunk
         offset += n
+    if offset != v_flat.numel():
+        raise ValueError(
+            f"v_flat has {v_flat.numel()} entries but the LoRA parameters "
+            f"have {offset}")
 
     for key in state:
         if key not in perturbed:
