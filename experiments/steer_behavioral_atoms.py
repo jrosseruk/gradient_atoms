@@ -588,6 +588,7 @@ def generate_steering_vectors(atom_indices):
             "coherence": info.get("coherence", 0),
             "n_active": info.get("n_active", 0),
             "keywords": info.get("keywords", []),
+            "lora_names": atoms_data["lora_names"],
         }, os.path.join(STEERING_DIR, f"atom_{idx:04d}.pt"))
         print(f"    Saved (norm={sv.norm():.2f}, dim={sv.shape[0]})", flush=True)
 

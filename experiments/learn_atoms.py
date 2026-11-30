@@ -118,6 +118,7 @@ def main():
                 "coherence": a["coherence"],
                 "n_active": a["n_active"],
                 "keywords": a["keywords"],
+                "lora_names": lora_names,
             }, os.path.join(steering_dir, f"atom_{a['atom_idx']:04d}.pt"))
 
         print(f"  Saved steering vectors for top coherent atoms", flush=True)
